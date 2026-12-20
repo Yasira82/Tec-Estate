@@ -51,7 +51,7 @@ describe('GET /api/bff/estate/insights (Pro Portfolio Insights, gated)', () => {
       metadata: { kind: 'property', title: 'P', type: 'apartment', ownership: 'owned', leaseStatus: 'leased', zoneVerified: true, ...over },
     });
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(ok({ data: { subscription: { plan: 'PRO', isActive: true, isExpired: false } } }))          // sub = Pro
+      .mockResolvedValueOnce(ok({ data: { subscription: { plan: 'PRO', isActive: true, isExpired: false, current_period_end: '2099-01-01T00:00:00.000Z' } } }))          // sub = Pro
       .mockResolvedValueOnce(ok({ data: [
         propertyAsset({ type: 'apartment', leaseStatus: 'leased',  zoneVerified: true }),
         propertyAsset({ type: 'villa',     leaseStatus: 'listed',  zoneVerified: false }),
@@ -69,5 +69,33 @@ describe('GET /api/bff/estate/insights (Pro Portfolio Insights, gated)', () => {
     const assetCall = fetchSpy.mock.calls.find(([u]) => String(u).includes('/api/assets/user/user-123'));
     expect(assetCall).toBeDefined();
     fetchSpy.mockRestore();
+  });
+});
+
+// The insights gate reads Pro the same fail-closed way as the Pro card and Settings
+// (readProState, via lib/subscription/pro-status). A subscription answer missing
+// `isActive` or its period end is not Pro here either (same finding as Tec-Alert #68).
+describe('GET /api/bff/estate/insights — the Pro gate uses the shared Pro reader', () => {
+  const gate = async (subscription: Record<string, unknown>) => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(ok({ data: { subscription } }))
+      .mockResolvedValueOnce(ok({ data: [] }));
+    const { GET } = await import('@/app/api/bff/estate/insights/route');
+    const json = await (await GET(makeReq({ tec_user: userCookie, tec_access_token: 'tok' }))).json();
+    const assets = fetchSpy.mock.calls.some(([u]) => String(u).includes('/api/assets/user/'));
+    fetchSpy.mockRestore();
+    return { pro: json.pro, assets };
+  };
+
+  it('a paid plan with no isActive is not Pro: no insights, no asset read', async () => {
+    const r = await gate({ plan: 'PRO', isExpired: false, current_period_end: '2099-01-01T00:00:00.000Z' });
+    expect(r.pro).toBe(false);
+    expect(r.assets).toBe(false);
+  });
+
+  it('a paid plan with no period end is not Pro: no insights, no asset read', async () => {
+    const r = await gate({ plan: 'PRO', isActive: true, isExpired: false });
+    expect(r.pro).toBe(false);
+    expect(r.assets).toBe(false);
   });
 });
