@@ -8,10 +8,14 @@ import '@/styles/tec-design-tokens.css';
 import { ArrivalReport } from '@/components/pioneer/ArrivalReport';
 import { QuestReturn } from '@/components/pioneer/QuestReturn';
 import { SAFE_BOTTOM_BOOT_SCRIPT } from '@/lib/safe-bottom';
+import { APP_META } from '@/lib/app-meta';
 
 export const metadata: Metadata = {
-  title:       'TEC Estate — Real Estate Operating System',
-  description: 'TEC Estate — the Real Estate OS of TEC. Manage the full lifecycle of property: ownership, leasing, investment, maintenance, verification, financing, and protection.',
+  title:       APP_META.name,
+  description: APP_META.description,
+  applicationName: APP_META.name,
+  openGraph: { title: APP_META.name, description: APP_META.description, siteName: APP_META.name, type: 'website' },
+  twitter:   { card: 'summary', title: APP_META.name, description: APP_META.description },
 };
 
 export default function RootLayout({
