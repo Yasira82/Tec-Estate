@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
+import { ACCESS_COOKIE } from '@/lib/session-refresh';
+import { SECRET, tokenFor } from './helpers/signed-in';
 
 // TEC Estate — Portfolio Insights BFF (C-114). Estate Pro's standalone service: an
 // aggregate of the caller's OWN properties (read from asset-service). Identity is the
@@ -10,7 +12,6 @@ const GW = 'https://api.example.com';
 process.env.API_GATEWAY_URL = GW;
 process.env.INTERNAL_SECRET = 'secret';
 
-const userCookie = JSON.stringify({ id: 'user-123', piId: 'pi-1' });
 const makeReq = (cookies?: Record<string, string>) => {
   const cookieStr = cookies ? Object.entries(cookies).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('; ') : '';
   const headers: Record<string, string> = {};
@@ -24,6 +25,7 @@ beforeEach(() => {
   vi.resetModules();
   process.env.API_GATEWAY_URL = GW;
   process.env.INTERNAL_SECRET = 'secret';
+  process.env.JWT_SECRET = SECRET;
 });
 
 describe('GET /api/bff/estate/insights (Pro Portfolio Insights, gated)', () => {
@@ -37,7 +39,7 @@ describe('GET /api/bff/estate/insights (Pro Portfolio Insights, gated)', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(ok({ data: { subscription: { plan: 'FREE', isActive: true } } })); // sub = not Pro
     const { GET } = await import('@/app/api/bff/estate/insights/route');
-    const res  = await GET(makeReq({ tec_user: userCookie, tec_access_token: 'tok' }));
+    const res  = await GET(makeReq({ [ACCESS_COOKIE]: await tokenFor('maya') }));
     const json = await res.json();
     expect(json.pro).toBe(false);
     expect(json.insights).toBeNull();
@@ -57,7 +59,7 @@ describe('GET /api/bff/estate/insights (Pro Portfolio Insights, gated)', () => {
         propertyAsset({ type: 'villa',     leaseStatus: 'listed',  zoneVerified: false }),
       ] }));
     const { GET } = await import('@/app/api/bff/estate/insights/route');
-    const res  = await GET(makeReq({ tec_user: userCookie, tec_access_token: 'tok' }));
+    const res  = await GET(makeReq({ [ACCESS_COOKIE]: await tokenFor('maya') }));
     const json = await res.json();
     expect(json.pro).toBe(true);
     expect(json.insights.total).toBe(2);
@@ -66,7 +68,7 @@ describe('GET /api/bff/estate/insights (Pro Portfolio Insights, gated)', () => {
     expect(json.insights.zoneVerified).toBe(1);
     expect(json.insights).not.toHaveProperty('value');       // never a summed valuation
     expect(json.insights).not.toHaveProperty('totalValue');
-    const assetCall = fetchSpy.mock.calls.find(([u]) => String(u).includes('/api/assets/user/user-123'));
+    const assetCall = fetchSpy.mock.calls.find(([u]) => String(u).includes('/api/assets/user/id-maya'));
     expect(assetCall).toBeDefined();
     fetchSpy.mockRestore();
   });
@@ -81,7 +83,7 @@ describe('GET /api/bff/estate/insights — the Pro gate uses the shared Pro read
       .mockResolvedValueOnce(ok({ data: { subscription } }))
       .mockResolvedValueOnce(ok({ data: [] }));
     const { GET } = await import('@/app/api/bff/estate/insights/route');
-    const json = await (await GET(makeReq({ tec_user: userCookie, tec_access_token: 'tok' }))).json();
+    const json = await (await GET(makeReq({ [ACCESS_COOKIE]: await tokenFor('maya') }))).json();
     const assets = fetchSpy.mock.calls.some(([u]) => String(u).includes('/api/assets/user/'));
     fetchSpy.mockRestore();
     return { pro: json.pro, assets };

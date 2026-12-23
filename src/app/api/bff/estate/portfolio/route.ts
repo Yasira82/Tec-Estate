@@ -3,11 +3,12 @@ import {
   PILLARS, isPropertyAsset, mapAssetToProperty, type AssetRecord,
 } from '@/lib/estate/portfolio';
 import { gatewayFetch } from '@/lib/gateway-fetch';
+import { gatewayCredentials, verifiedSession } from '@/lib/auth/verified-session';
 
 // GET /api/bff/estate/portfolio — the user's property portfolio (C-114 → Deployment Status → Property records).
 // Estate does NOT own property records — tec-asset-service does. This BFF reads
 // the caller's OWN assets from the asset-service (server-side, identity from the
-// session cookie — never the body, P6), keeps the property-kind ones, and maps
+// signed session — never the body, P6), keeps the property-kind ones, and maps
 // them into the Estate view. Estate presents; it never mutates asset truth here.
 //
 // Real data end-to-end (C-135 §4): the lifecycle PILLARS are Estate's definitional
@@ -17,13 +18,6 @@ import { gatewayFetch } from '@/lib/gateway-fetch';
 // with no properties yet) returns source:'live'.
 const GW = process.env.API_GATEWAY_URL ?? '';
 
-const getUserId = (req: NextRequest): string => {
-  try {
-    const u = JSON.parse(decodeURIComponent(req.cookies.get('tec_user')?.value ?? ''));
-    return u?.id ?? u?.sub ?? u?.piId ?? '';
-  } catch { return ''; }
-};
-
 const unavailable = () =>
   NextResponse.json(
     { source: 'unavailable', readOnly: true, pillars: PILLARS, portfolio: [], count: 0 },
@@ -31,19 +25,16 @@ const unavailable = () =>
   );
 
 export async function GET(req: NextRequest) {
-  const userId = getUserId(req);
-  const token  = req.cookies.get('tec_access_token')?.value ?? '';
+  const who = await verifiedSession(req.cookies);
   // No gateway or no session → honest unavailable (no fabricated portfolio).
-  if (!GW || !userId) return unavailable();
+  if (!GW || !who) return unavailable();
 
   try {
-    const res = await gatewayFetch(`${GW}/api/assets/user/${encodeURIComponent(userId)}`, {
+    const res = await gatewayFetch(`${GW}/api/assets/user/${encodeURIComponent(who.id)}`, {
       headers: {
         'Content-Type':  'application/json',
-        Authorization:   `Bearer ${token}`,
         'x-request-id':  crypto.randomUUID(),
-        'x-user-id':     userId,
-        ...(process.env.INTERNAL_SECRET && { 'x-internal-key': process.env.INTERNAL_SECRET }),
+        ...gatewayCredentials(who),
       },
       cache: 'no-store',
     });
